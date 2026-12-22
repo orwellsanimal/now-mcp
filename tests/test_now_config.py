@@ -85,3 +85,67 @@ def test_snapshot_env_var(monkeypatch, tmp_path):
     monkeypatch.setenv("INSTANCE_CONFIG_ROOT", str(FIXTURE))
     monkeypatch.chdir(tmp_path)  # no ancestor snapshot to fall back on
     assert verbs.now_role_exists("itil")["exists"] is True
+
+
+# --- now_script_include (servicenow-coder#238) --------------------------------
+
+def test_script_include_by_api_name():
+    assert verbs.now_script_include("global.Utils") == {
+        "exists": True,
+        "matches": [{
+            "api_name": "global.Utils", "name": "Utils", "scope": "global", "sys_id": "1" * 32, "active": True,
+            "access": "public", "caller_access": "", "client_callable": True,
+        }],
+    }
+
+
+def test_script_include_bare_name_finds_every_scope():
+    r = verbs.now_script_include("Utils")
+    assert [m["api_name"] for m in r["matches"]] == ["global.Utils", "sn_example.Utils"]
+
+
+@pytest.mark.parametrize("asked, similar", [("utils", ["global.Utils", "sn_example.Utils"]),
+                                            ("GLOBAL.utils", ["global.Utils"])])
+def test_script_include_names_are_case_sensitive_but_a_near_miss_is_named(asked, similar):
+    r = verbs.now_script_include(asked)
+    assert r["exists"] is False
+    assert r["similar"] == similar
+
+
+def test_script_include_miss_does_not_claim_the_name_is_free():
+    r = verbs.now_script_include("Nope")
+    assert r["exists"] is False and "similar" not in r
+    assert "may still exist" in r["reason"]
+
+
+@pytest.mark.parametrize("api_name, caller, expected, why", [
+    ("global.Utils", "sn_example", True, "all application scopes"),
+    ("sn_example.Utils", "sn_example", True, "same scope"),
+    ("sn_example.Utils", "global", False, "own scope only"),
+    ("sn_example.Tracked", "global", True, "all application scopes"),
+    ("sn_example.Guarded", "global", None, "sys_restricted_caller_access"),
+    ("sn_example.Guarded", "sn_example", True, "same scope"),
+    ("global.Retired", "global", False, "inactive"),
+    ("global.Legacy", "sn_example", None, "neither public nor package_private"),
+    ("global.Legacy", "global", True, "same scope"),
+])
+def test_script_include_callable_from(api_name, caller, expected, why):
+    [match] = verbs.now_script_include(api_name, caller_scope=caller)["matches"]
+    assert match["callable"] is expected
+    assert why in match["why"]
+
+
+def test_script_include_notes_a_caller_scope_it_does_not_know():
+    # "Example" is the label of sn_example: taken as a scope, it would answer False for no visible reason.
+    r = verbs.now_script_include("sn_example.Utils", caller_scope="Example")
+    assert r["matches"][0]["callable"] is False
+    assert "not its label" in r["note"]
+    assert "note" not in verbs.now_script_include("sn_example.Utils", caller_scope="sn_example")
+
+
+def test_script_include_on_a_snapshot_without_the_file(tmp_path):
+    from now_config.loader import SnapshotNotFound
+
+    verbs.use_snapshot(tmp_path)
+    with pytest.raises(SnapshotNotFound, match="script-includes.json"):
+        verbs.now_script_include("Utils")

@@ -349,9 +349,10 @@ report = export_snapshot(r"C:\snapshots\my-instance")   # {written, skipped, war
   - `platform/` (properties, scopes);
   - `security/roles.json`;
   - `catalog/items.json`;
+  - `services/script-includes.json` (names, scopes and access; never the script);
   - `instance.json`.
 
-  `--only schema,platform,security,catalog` picks sections.
+  `--only schema,platform,security,catalog,services` picks sections.
 - **Schema is required.** If a schema table fails to read, or the user can read none of its rows, the export fails, because an empty schema would say "doesn't exist" to everything. Every other table is best-effort and stands alone: a failure skips that table's file and says why, and the rest of its section is still written (a login that can't read `sys_properties` still gets `scopes.json`). A table whose rows all exist but none is readable counts as a failure too, so a good earlier file is never replaced by an empty one. The CLI exits 1 when it wrote nothing at all (for example, `--only platform` with both of its tables refused), so a script can trust exit 0 to mean a snapshot is on disk. Progress and a successful report go to stdout. A failure, with its skips and warnings, goes to stderr.
 - **All or nothing.** Everything is read before anything is written, so a failed export leaves the directory as it was. `instance.json` is removed before the writes and written last, so a run that dies while writing leaves no file claiming the directory holds one instance's snapshot.
 - **Every page is checked.** PySNC's own paging raises only on a 401, so a 403, a 5xx or the wake page partway through would end with a short file and no error. This pages the Table API itself, by `sys_id`, and fails on any bad page, including one without `X-Total-Count`.

@@ -57,6 +57,12 @@ TABLES = {
         row(sys_id="c1", name="Laptop", short_description="A laptop", active="true", category="hw",
             price="1000", recurring_price="0", flow_designer_flow="f1"),
     ],
+    "sys_script_include": [
+        row(sys_id="i1", name="Utils", api_name="x_app.Utils", active="true", access="public", caller_access="2",
+            client_callable="true", script="BODY_TEXT", **{"sys_scope.scope": "x_app"}),
+        row(sys_id="i2", name="Utils", api_name="global.Utils", active="false", access="package_private",
+            caller_access="", client_callable="false", script="BODY_TEXT", **{"sys_scope.scope": "global"}),
+    ],
 }
 
 
@@ -143,7 +149,7 @@ def test_now_config_answers_from_the_exported_snapshot(tmp_path):
     assert report["written"] == {
         "schema/tables.json": 2, "schema/columns.json": 2, "schema/choices.json": 1,
         "platform/properties.json": 3, "platform/scopes.json": 2, "security/roles.json": 1,
-        "catalog/items.json": 1,
+        "catalog/items.json": 1, "services/script-includes.json": 2,
     }
 
     cfg = pytest.importorskip("now_config.verbs")
@@ -157,6 +163,7 @@ def test_now_config_answers_from_the_exported_snapshot(tmp_path):
         assert cfg.now_scope_info(scope="x_app")["vendor"] == "Corp"
         assert cfg.now_catalog_item(sys_id_or_name="Laptop")["sys_id"] == "c1"
         assert cfg.now_property(name="glide.ui.title")["value"] == "Corp"
+        assert len(cfg.now_script_include(name="Utils")["matches"]) == 2
     finally:
         cfg.use_snapshot(root=None)
 
@@ -430,7 +437,8 @@ def test_another_or_unreadable_instance_still_counts_as_another(tmp_path, previo
     (tmp_path / "instance.json").write_text(json.dumps({"instance_url": previous}))
     report, _ = run(tmp_path, only=["schema"])
     assert sorted(report["removed"]) == ["catalog/items.json", "platform/properties.json",
-                                         "platform/scopes.json", "security/roles.json"]
+                                         "platform/scopes.json", "security/roles.json",
+                                         "services/script-includes.json"]
 
 
 # --- redaction: the cases from servicenow-coder's redact.test.js -----------------------
@@ -512,5 +520,33 @@ def test_a_previous_instance_url_that_is_not_a_string_counts_as_another_instance
     (tmp_path / "instance.json").write_text(json.dumps({"instance_url": junk}))
     report, _ = run(tmp_path, only=["schema"])
     assert sorted(report["removed"]) == ["catalog/items.json", "platform/properties.json",
-                                         "platform/scopes.json", "security/roles.json"]
+                                         "platform/scopes.json", "security/roles.json",
+                                         "services/script-includes.json"]
     assert load(tmp_path, "instance.json")["instance_url"] == "https://corp.service-now.com"
+
+
+# --- Script Includes (servicenow-coder#238) --------------------------------------------
+
+def test_script_includes_are_metadata_only_keyed_by_api_name(tmp_path):
+    _, s = run(tmp_path, only=["services"])
+    [params] = [p for t, _, p in s.gets if t == "sys_script_include" and not p["sysparm_query"].startswith("sys_id>")]
+    assert not {"script", "description"} & set(params["sysparm_fields"].split(","))
+    text = (tmp_path / "services/script-includes.json").read_text(encoding="utf-8")
+    assert "BODY_TEXT" not in text  # the fake instance sends the body whatever was asked for
+    includes = json.loads(text)["script_includes"]
+    assert list(includes) == ["global.Utils", "x_app.Utils"]
+    assert includes["x_app.Utils"] == {
+        "sys_id": "i1", "name": "Utils", "scope": "x_app", "active": True, "access": "public",
+        "caller_access": "2", "client_callable": True}
+    assert includes["global.Utils"]["active"] is False
+
+
+@pytest.mark.parametrize("api_name, problem", [("global.Utils", "two rows share"), ("", "no api_name")])
+def test_script_includes_that_cannot_be_keyed_skip_only_their_own_file(tmp_path, api_name, problem):
+    bad = row(sys_id="i3", name="Utils", api_name=api_name, active="true", access="public", caller_access="",
+              client_callable="false", **{"sys_scope.scope": "global"})
+    tables = {**TABLES, "sys_script_include": [*TABLES["sys_script_include"], bad]}
+    report, _ = run(tmp_path, Instance(tables))
+    assert problem in report["skipped"]["services/script-includes.json"]
+    assert not (tmp_path / "services/script-includes.json").exists()
+    assert "catalog/items.json" in report["written"] and "schema/tables.json" in report["written"]

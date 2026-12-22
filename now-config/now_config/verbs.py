@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from now_config.loader import Snapshot
+from now_config.loader import Snapshot, SnapshotNotFound
 
 __all__ = [
     "use_snapshot",
@@ -25,6 +25,7 @@ __all__ = [
     "now_scope_info",
     "now_catalog_item",
     "now_property",
+    "now_script_include",
 ]
 _snapshot: Snapshot | None = None
 
@@ -276,3 +277,96 @@ def now_property(name: str) -> dict[str, Any]:
         "type": rec.get("type", ""),
         "scope": rec.get("scope", ""),
     }
+
+
+def _callable_from(rec: dict[str, Any], caller_scope: str) -> tuple[bool | None, str]:
+    """Can server code in `caller_scope` call this Script Include? None: the snapshot can't say."""
+    if not rec.get("active", False):
+        return False, "it is inactive"
+    if rec.get("scope") == caller_scope:
+        return True, "same scope"
+    access = rec.get("access", "")
+    if access == "package_private":
+        return False, f"accessible from its own scope only ({rec.get('scope')})"
+    if access != "public":
+        return None, f"its access is {access!r}, neither public nor package_private; test it on the instance"
+    if rec.get("caller_access") == "2":
+        return None, (
+            "Caller Restriction: another scope needs an approved sys_restricted_caller_access "
+            "record, which the snapshot doesn't hold"
+        )
+    return True, "accessible from all application scopes"
+
+
+def now_script_include(name: str, caller_scope: str | None = None) -> dict[str, Any]:
+    """Check whether a Script Include exists, in which scope, and who can call it.
+
+    Use it before creating a Script Include (is the name taken?) and before calling
+    one from another scope. `name` is an api_name (`global.IncidentUtils`) or a bare
+    name (`IncidentUtils`), which is looked up in every scope. Names are case-sensitive.
+
+    Returns `{exists: True, matches: [...]}`. Each match has `api_name`, `name`,
+    `scope`, `sys_id`, `active`, `access` (`public` or `package_private`),
+    `caller_access` (`1` Caller Tracking, `2` Caller Restriction, or blank) and
+    `client_callable` (callable through GlideAjax).
+
+    Pass `caller_scope`, a scope identifier such as `x_acme_app` or `global`, to add
+    `callable` and `why` to each match. `callable` is True, False, or None when the
+    snapshot can't say; `why` gives the reason. It covers the Script Include's own
+    settings, not the calling app's cross-scope privileges.
+
+    Returns `{exists: False, reason}` if not found, plus `similar` when names differ
+    only by case. A miss is not proof that the name is free: rows the export user
+    can't read, or created since the export, are not in the snapshot.
+    """
+    snap = _snap()
+    includes = snap.script_includes()
+    if "." in name:
+        found = [name] if name in includes else []
+    else:
+        found = sorted(k for k, rec in includes.items() if rec.get("name") == name)
+    if not found:
+        folded = name.casefold()
+        similar = sorted(
+            k for k, rec in includes.items()
+            if (k if "." in name else str(rec.get("name", ""))).casefold() == folded
+        )
+        miss: dict[str, Any] = {
+            "exists": False,
+            "reason": (
+                f"No Script Include {name!r} in the snapshot. It may still exist: rows the export "
+                "user can't read, or created since the export, are missing from it."
+            ),
+        }
+        if similar:
+            miss["similar"] = similar
+        return miss
+
+    matches = []
+    for api_name in found:
+        rec = includes[api_name]
+        match: dict[str, Any] = {
+            "api_name": api_name,
+            "name": rec.get("name"),
+            "scope": rec.get("scope"),
+            "sys_id": rec.get("sys_id"),
+            "active": rec.get("active", False),
+            "access": rec.get("access", ""),
+            "caller_access": rec.get("caller_access", ""),
+            "client_callable": rec.get("client_callable", False),
+        }
+        if caller_scope is not None:
+            match["callable"], match["why"] = _callable_from(rec, caller_scope)
+        matches.append(match)
+    out: dict[str, Any] = {"exists": True, "matches": matches}
+    if caller_scope is not None:
+        try:
+            known = caller_scope in snap.scopes()
+        except SnapshotNotFound:  # an export that couldn't read sys_scope: nothing to check against
+            known = True
+        if not known:
+            out["note"] = (
+                f"caller_scope {caller_scope!r} is not in the snapshot. Fine for a new app; "
+                "otherwise check that it is the scope identifier, not its label."
+            )
+    return out

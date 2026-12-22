@@ -8,6 +8,7 @@ files `now_config.loader` reads, in the same layout and shapes:
     platform/properties.json  platform/scopes.json                   (best-effort)
     security/roles.json                                              (best-effort)
     catalog/items.json                                               (best-effort)
+    services/script-includes.json                                    (best-effort)
     instance.json
 
 Point `INSTANCE_CONFIG_ROOT` at the output directory. A snapshot belongs to the
@@ -19,7 +20,7 @@ GlideRecord: PySNC's paging raises only on a 401, so a 403, a 5xx or the wake pa
 partway through would end the loop and write a short file without a word. Here every
 page is checked, and an error stops the export.
 
-Usage:  now-mcp-export --out DIR [--only schema,platform,security,catalog]
+Usage:  now-mcp-export --out DIR [--only schema,platform,security,catalog,services]
 """
 
 from __future__ import annotations
@@ -45,7 +46,7 @@ if TYPE_CHECKING:
 PAGE = 1000
 # (connect, read) seconds per page. A cold sys_dictionary page can take a while.
 TIMEOUT = (10, 120)
-SECTIONS = ("schema", "platform", "security", "catalog")
+SECTIONS = ("schema", "platform", "security", "catalog", "services")
 REQUIRED = "schema"
 
 
@@ -158,7 +159,8 @@ def _int(s: str) -> int:
 
 # The JSON Schema servicenow-coder keeps for each file, named as export-instance.js names it.
 _SCHEMAS = {"tables": "tables", "columns": "columns", "choices": "choices", "properties": "properties",
-            "scopes": "scopes", "roles": "roles", "items": "catalog-items"}
+            "scopes": "scopes", "roles": "roles", "items": "catalog-items",
+            "script_includes": "script-includes"}
 # Lists inside a mapping, in a stable order (rows arrive by sys_id), so re-exports diff cleanly.
 _LIST_ORDER = {"columns": lambda c: c["element"], "choices": lambda c: (c["sequence"], c["value"])}
 
@@ -288,6 +290,29 @@ def _items(rows: list[dict]) -> dict:
     return {"catalog/items.json": _doc("sc_cat_item", "Service Catalog items on the instance.", "items", items)}
 
 
+def _script_includes(rows: list[dict]) -> dict:
+    # Metadata only: `script` and `description` are never requested, so no code reaches the snapshot.
+    includes: dict[str, dict] = {}
+    for r in rows:
+        key = _v(r, "api_name")
+        if not key:
+            raise ExportError(f"sys_script_include: row {_v(r, 'sys_id')} has no api_name to key it by.")
+        if key in includes:  # a second row would replace the first without a trace
+            raise ExportError(f"sys_script_include: two rows share the api_name {key}.")
+        includes[key] = {
+            "sys_id": _v(r, "sys_id"),
+            "name": _v(r, "name"),
+            "scope": _v(r, "sys_scope.scope"),
+            "active": _v(r, "active") == "true",
+            "access": _v(r, "access"),
+            "caller_access": _v(r, "caller_access"),
+            "client_callable": _v(r, "client_callable") == "true",
+        }
+    return {"services/script-includes.json": _doc(
+        "sys_script_include", "Script Includes by api_name. Metadata only, no script bodies.",
+        "script_includes", includes)}
+
+
 # The tables whose output keeps a display value (a scope's name, a property's type label).
 DISPLAY_TABLES = frozenset({"sys_properties", "sys_user_role"})
 
@@ -312,6 +337,11 @@ PLAN: dict[str, list[tuple[str, str, list[str], Callable[[list[dict]], dict]]]] 
         ("sc_cat_item", "",
          ["sys_id", "name", "short_description", "active", "category", "price", "recurring_price",
           "flow_designer_flow"], _items),
+    ],
+    "services": [
+        ("sys_script_include", "",
+         ["sys_id", "name", "api_name", "sys_scope.scope", "active", "access", "caller_access",
+          "client_callable"], _script_includes),
     ],
 }
 
@@ -405,7 +435,7 @@ def export_snapshot(
 ) -> dict[str, Any]:
     """Export a snapshot of the connected instance into `out_dir`.
 
-    `only` picks sections (default: all of schema, platform, security, catalog). The
+    `only` picks sections (default: all of schema, platform, security, catalog, services). The
     schema section is the one now-config can't work without, so an error there, or a
     schema table with no readable rows, raises ExportError. Every other table stands
     alone: an error, or rows that exist but none readable, skips that table's file
@@ -444,6 +474,7 @@ def export_snapshot(
                     raise ExportError(f"{table}: 0 of {total} rows readable; read ACLs hide them all.")
                 if not rows and section == REQUIRED:  # an empty schema would say "doesn't exist" to everything
                     raise ExportError(f"{table}: 0 of 0 rows; the schema can't be empty.")
+                built = build(rows)  # in here: a table whose rows can't be keyed skips its own file only
             except ExportError as e:
                 if section == REQUIRED:
                     raise
@@ -457,7 +488,7 @@ def export_snapshot(
                     f"{table}: read {len(rows)} of {total} rows; read ACLs hid the rest, so the snapshot "
                     "will not know about them."
                 )
-            section_docs.update(build(rows))
+            section_docs.update(built)
         docs.update(section_docs)
     if not docs:
         return report
