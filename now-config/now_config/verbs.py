@@ -283,19 +283,28 @@ def _callable_from(rec: dict[str, Any], caller_scope: str) -> tuple[bool | None,
     """Can server code in `caller_scope` call this Script Include? None: the snapshot can't say."""
     if not rec.get("active", False):
         return False, "it is inactive"
-    if rec.get("scope") == caller_scope:
+    scope = rec.get("scope", "")
+    if scope and scope == caller_scope:
         return True, "same scope"
     access = rec.get("access", "")
     if access == "package_private":
-        return False, f"accessible from its own scope only ({rec.get('scope')})"
+        if not scope:
+            return None, "accessible from its own scope only, and the snapshot doesn't say which scope that is"
+        return False, f"accessible from its own scope only ({scope})"
     if access != "public":
         return None, f"its access is {access!r}, neither public nor package_private; test it on the instance"
-    if rec.get("caller_access") == "2":
+    caller_access = rec.get("caller_access", "")
+    if caller_access == "2":
         return None, (
             "Caller Restriction: another scope needs an approved sys_restricted_caller_access "
             "record, which the snapshot doesn't hold"
         )
-    return True, "accessible from all application scopes"
+    if caller_access not in ("", "1"):
+        return None, f"its caller_access is {caller_access!r}, a value this doesn't know; test it on the instance"
+    return True, (
+        "accessible from all application scopes; the calling app may still need a cross-scope "
+        "privilege of its own, which the snapshot doesn't hold"
+    )
 
 
 def now_script_include(name: str, caller_scope: str | None = None) -> dict[str, Any]:
@@ -303,10 +312,11 @@ def now_script_include(name: str, caller_scope: str | None = None) -> dict[str, 
 
     Use it before creating a Script Include (is the name taken?) and before calling
     one from another scope. `name` is an api_name (`global.IncidentUtils`) or a bare
-    name (`IncidentUtils`), which is looked up in every scope. Names are case-sensitive.
+    name (`IncidentUtils`), which is looked up in every scope. A bare name can hold a dot
+    (`moment.min.js`). Names are case-sensitive.
 
     Returns `{exists: True, matches: [...]}`. Each match has `api_name`, `name`,
-    `scope`, `sys_id`, `active`, `access` (`public` or `package_private`),
+    `scope`, `sys_id`, `active`, `access` (`public` or `package_private`; old rows can be blank),
     `caller_access` (`1` Caller Tracking, `2` Caller Restriction, or blank) and
     `client_callable` (callable through GlideAjax).
 
@@ -321,15 +331,13 @@ def now_script_include(name: str, caller_scope: str | None = None) -> dict[str, 
     """
     snap = _snap()
     includes = snap.script_includes()
-    if "." in name:
-        found = [name] if name in includes else []
-    else:
-        found = sorted(k for k, rec in includes.items() if rec.get("name") == name)
+    # Not "a dot means api_name": a Script Include's own name can hold one.
+    found = [name] if name in includes else sorted(k for k, rec in includes.items() if rec.get("name") == name)
     if not found:
         folded = name.casefold()
         similar = sorted(
             k for k, rec in includes.items()
-            if (k if "." in name else str(rec.get("name", ""))).casefold() == folded
+            if folded in (k.casefold(), str(rec.get("name", "")).casefold())
         )
         miss: dict[str, Any] = {
             "exists": False,

@@ -45,6 +45,15 @@
       "caller_access": "",
       "client_callable": false
     },
+    "sn_example.moment.min.js": {
+      "sys_id": "88888888888888888888888888888888",
+      "name": "moment.min.js",
+      "scope": "sn_example",
+      "active": true,
+      "access": "public",
+      "caller_access": "",
+      "client_callable": false
+    },
     "global.Legacy": {
       "sys_id": "77777777777777777777777777777777",
       "name": "Legacy",

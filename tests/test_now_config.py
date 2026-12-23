@@ -105,11 +105,18 @@ def test_script_include_bare_name_finds_every_scope():
 
 
 @pytest.mark.parametrize("asked, similar", [("utils", ["global.Utils", "sn_example.Utils"]),
-                                            ("GLOBAL.utils", ["global.Utils"])])
+                                            ("GLOBAL.utils", ["global.Utils"]),
+                                            ("Moment.min.js", ["sn_example.moment.min.js"])])
 def test_script_include_names_are_case_sensitive_but_a_near_miss_is_named(asked, similar):
     r = verbs.now_script_include(asked)
     assert r["exists"] is False
     assert r["similar"] == similar
+
+
+@pytest.mark.parametrize("asked", ["moment.min.js", "sn_example.moment.min.js"])
+def test_script_include_name_can_hold_a_dot(asked):
+    r = verbs.now_script_include(asked)
+    assert [m["api_name"] for m in r["matches"]] == ["sn_example.moment.min.js"]
 
 
 def test_script_include_miss_does_not_claim_the_name_is_free():
@@ -135,12 +142,32 @@ def test_script_include_callable_from(api_name, caller, expected, why):
     assert why in match["why"]
 
 
+@pytest.mark.parametrize("changes, caller, expected, why", [
+    ({"scope": "", "access": "package_private"}, "x_app", None, "doesn't say which scope"),
+    ({"scope": "", "access": "package_private"}, "", None, "doesn't say which scope"),
+    ({"scope": ""}, "x_app", True, "all application scopes"),
+    ({"caller_access": "3"}, "x_app", None, "caller_access is '3'"),
+])
+def test_script_include_callable_is_none_when_the_snapshot_cannot_say(changes, caller, expected, why):
+    rec = {"scope": "sn_example", "active": True, "access": "public", "caller_access": "", **changes}
+    answer, reason = verbs._callable_from(rec, caller)
+    assert answer is expected
+    assert why in reason
+
+
+def test_script_include_true_from_another_scope_names_the_callers_own_privilege():
+    [other] = verbs.now_script_include("global.Utils", caller_scope="sn_example")["matches"]
+    [same] = verbs.now_script_include("global.Utils", caller_scope="global")["matches"]
+    assert "cross-scope privilege" in other["why"] and same["why"] == "same scope"
+
+
 def test_script_include_notes_a_caller_scope_it_does_not_know():
     # "Example" is the label of sn_example: taken as a scope, it would answer False for no visible reason.
     r = verbs.now_script_include("sn_example.Utils", caller_scope="Example")
     assert r["matches"][0]["callable"] is False
     assert "not its label" in r["note"]
-    assert "note" not in verbs.now_script_include("sn_example.Utils", caller_scope="sn_example")
+    for known in ("sn_example", "global"):
+        assert "note" not in verbs.now_script_include("sn_example.Utils", caller_scope=known)
 
 
 def test_script_include_on_a_snapshot_without_the_file(tmp_path):

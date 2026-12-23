@@ -21,13 +21,13 @@ Usable two ways:
 
 **Errors.** The `*_exists` verbs return `{exists: False, …}` on a miss. The absolute lookups raise `ValueError`; treat that as a typo, not an empty result.
 
-**Script Includes.** `now_script_include` takes an api_name (`global.IncidentUtils`) or a bare name, which it looks up in every scope. With `caller_scope` it adds `callable` (True, False, or None when the snapshot can't say) and `why`:
+**Script Includes.** `now_script_include` takes an api_name (`global.IncidentUtils`) or a bare name, which it looks up in every scope; a bare name can hold a dot (`moment.min.js`). With `caller_scope` it adds `callable` (True, False, or None when the snapshot can't say) and `why`:
 
 - **False:** inactive, or `package_private` in another scope.
-- **None:** Caller Restriction, which depends on an approval record outside the snapshot, or an access value that is neither `public` nor `package_private`.
-- **Not covered:** the calling app's own cross-scope privileges.
+- **None:** Caller Restriction, which depends on an approval record outside the snapshot, an access or Caller Access value the verb doesn't know, or a `package_private` one whose scope the export couldn't read.
+- **Not covered:** the calling app's own cross-scope privileges. A True from another scope says so in `why`.
 
-A miss doesn't prove the name is free: rows the export user couldn't read are not in the snapshot. The verb reads `services/script-includes.json`; a snapshot exported without that file raises `SnapshotNotFound`, so export it again.
+A miss doesn't prove the name is free: rows the export user couldn't read are not in the snapshot. The verb reads `services/script-includes.json`; a snapshot exported without that file raises `SnapshotNotFound`, so export it again. If the new export skips the file, its report says why under `skipped` (a blank or repeated api_name, for example).
 
 ## Install
 
