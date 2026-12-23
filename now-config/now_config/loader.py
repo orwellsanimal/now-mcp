@@ -83,6 +83,9 @@ class Snapshot:
     def catalog_items(self) -> dict[str, Any]:
         return self._load("catalog/items.json", "items")
 
+    def script_includes(self) -> dict[str, Any]:
+        return self._load("services/script-includes.json", "script_includes")
+
     def parent_table(self, table: str) -> str | None:
         """Return the immediate super_class table name, or None if `table` is a root.
 

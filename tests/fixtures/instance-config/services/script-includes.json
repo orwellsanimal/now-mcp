@@ -1,0 +1,67 @@
+{
+  "script_includes": {
+    "global.Utils": {
+      "sys_id": "11111111111111111111111111111111",
+      "name": "Utils",
+      "scope": "global",
+      "active": true,
+      "access": "public",
+      "caller_access": "",
+      "client_callable": true
+    },
+    "sn_example.Utils": {
+      "sys_id": "22222222222222222222222222222222",
+      "name": "Utils",
+      "scope": "sn_example",
+      "active": true,
+      "access": "package_private",
+      "caller_access": "",
+      "client_callable": false
+    },
+    "sn_example.Guarded": {
+      "sys_id": "33333333333333333333333333333333",
+      "name": "Guarded",
+      "scope": "sn_example",
+      "active": true,
+      "access": "public",
+      "caller_access": "2",
+      "client_callable": false
+    },
+    "sn_example.Tracked": {
+      "sys_id": "44444444444444444444444444444444",
+      "name": "Tracked",
+      "scope": "sn_example",
+      "active": true,
+      "access": "public",
+      "caller_access": "1",
+      "client_callable": false
+    },
+    "global.Retired": {
+      "sys_id": "55555555555555555555555555555555",
+      "name": "Retired",
+      "scope": "global",
+      "active": false,
+      "access": "public",
+      "caller_access": "",
+      "client_callable": false
+    },
+    "sn_example.moment.min.js": {
+      "sys_id": "88888888888888888888888888888888",
+      "name": "moment.min.js",
+      "scope": "sn_example",
+      "active": true,
+      "access": "public",
+      "caller_access": "",
+      "client_callable": false
+    },
+    "global.Legacy": {
+      "sys_id": "77777777777777777777777777777777",
+      "name": "Legacy",
+      "scope": "global",
+      "active": true,
+      "access": "",
+      "caller_access": "",
+      "client_callable": false
+    }
+  }
+}

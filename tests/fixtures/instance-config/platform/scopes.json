@@ -1,5 +1,13 @@
 {
   "scopes": {
+    "global": {
+      "sys_id": "global",
+      "name": "Global",
+      "scope": "global",
+      "version": "",
+      "vendor": "",
+      "active": true
+    },
     "sn_example": {
       "sys_id": "44444444444444444444444444444444",
       "name": "Example",
